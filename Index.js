@@ -1,4 +1,7 @@
-const { Client, GatewayIntentBits, EmbedBuilder } = require('discord.js');
+const { Client, GatewayIntentBits, AttachmentBuilder, EmbedBuilder } = require('discord.js');
+
+let canvasLib = null;
+try { canvasLib = require('canvas'); } catch(e){ console.log('Canvas not installed, using embed fallback'); }
 
 const client = new Client({
   intents: [
@@ -9,68 +12,119 @@ const client = new Client({
   ]
 });
 
-function getWelcomeChannel(guild) {
-  // 1. Try System Channel (from Discord Settings)
+function getChannel(guild) {
   if (guild.systemChannel) return guild.systemChannel;
-  // 2. Try channel named welcome, general, chat
-  const names = ['welcome', 'general', 'chat', 'lobby', 'main'];
-  for (const name of names) {
-    const ch = guild.channels.cache.find(c => c.name.toLowerCase().includes(name) && c.isTextBased());
+  const names = ['welcome', 'general', 'chat', 'lobby'];
+  for (const n of names) {
+    const ch = guild.channels.cache.find(c => c.name.toLowerCase().includes(n) && c.isTextBased());
     if (ch) return ch;
   }
-  // 3. Try first text channel bot can send in
-  return guild.channels.cache.find(c => c.isTextBased() && c.permissionsFor(guild.members.me).has('SendMessages'));
+  return guild.channels.cache.find(c => c.isTextBased());
+}
+
+async function makeWelcomeCard(member, type) {
+  const { createCanvas, loadImage } = canvasLib;
+  const canvas = createCanvas(800, 400);
+  const ctx = canvas.getContext('2d');
+
+  // Background
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, 800, 400);
+
+  // Top color bar
+  ctx.fillStyle = type === 'welcome' ? '#3b82f6' : '#ec4899';
+  ctx.fillRect(0, 0, 800, 12);
+  ctx.fillRect(0, 388, 800, 12);
+
+  // Avatar circle
+  try {
+    const avatar = await loadImage(member.user.displayAvatarURL({ extension: 'png', size: 256 }));
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(400, 140, 80, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(avatar, 320, 60, 160, 160);
+    ctx.restore();
+    // Ring
+    ctx.beginPath();
+    ctx.arc(400, 140, 80, 0, Math.PI * 2);
+    ctx.strokeStyle = type === 'welcome' ? '#3b82f6' : '#ec4899';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+  } catch(e){}
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 42px Sans';
+  ctx.fillText(type === 'welcome' ? 'WELCOME' : 'GOODBYE', 400, 290);
+
+  ctx.fillStyle = type === 'welcome' ? '#60a5fa' : '#f472b6';
+  ctx.font = 'bold 28px Sans';
+  ctx.fillText(member.user.username, 400, 330);
+
+  ctx.fillStyle = '#cbd5e1';
+  ctx.font = '20px Sans';
+  ctx.fillText(
+    type === 'welcome'
+    ? `You are member #${member.guild.memberCount} in ${member.guild.name}`
+    : `We will miss you! ${member.guild.memberCount} members left`,
+    400, 362
+  );
+
+  return canvas.toBuffer();
 }
 
 client.on('guildMemberAdd', async (member) => {
-  console.log(`New member: ${member.user.tag} joined ${member.guild.name}`);
-  const channel = getWelcomeChannel(member.guild);
-  if (!channel) { console.log('No welcome channel found'); return; }
-  
-  const embed = new EmbedBuilder()
-    .setColor('#3b82f6')
-    .setTitle('WELCOME 🎉')
-    .setDescription(`Welcome to the family ${member}! \n\nYou are member **#${member.guild.memberCount}** in **${member.guild.name}**`)
-    .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
-    .setImage('https://i.imgur.com/6QbX6yA.gif')
-    .setFooter({ text: `Welcome to ${member.guild.name}` })
-    .setTimestamp();
-
-  channel.send({ content: `Welcome ${member}! 🎉`, embeds: [embed] }).catch(e => console.log(e));
+  console.log(`JOIN: ${member.user.tag}`);
+  const channel = getChannel(member.guild);
+  if (!channel) return;
+  try {
+    if (canvasLib) {
+      const buffer = await makeWelcomeCard(member, 'welcome');
+      const file = new AttachmentBuilder(buffer, { name: 'welcome.png' });
+      await channel.send({ content: `Welcome ${member} to **${member.guild.name}**! 🎉`, files: [file] });
+    } else {
+      throw new Error('no canvas');
+    }
+  } catch(e) {
+    console.log('Card failed, using embed:', e.message);
+    const embed = new EmbedBuilder().setColor('#3b82f6').setTitle('WELCOME 🎉').setDescription(`Welcome ${member}! You are member #${member.guild.memberCount}`).setThumbnail(member.user.displayAvatarURL());
+    await channel.send({ embeds: [embed] });
+  }
 });
 
 client.on('guildMemberRemove', async (member) => {
-  console.log(`Member left: ${member.user.tag}`);
-  const channel = getWelcomeChannel(member.guild);
+  console.log(`LEAVE: ${member.user.tag}`);
+  const channel = getChannel(member.guild);
   if (!channel) return;
-  
-  const embed = new EmbedBuilder()
-    .setColor('#ec4899')
-    .setTitle('GOODBYE 👋')
-    .setDescription(`**${member.user.username}** just left us. We will miss you! \n\nWe now have **${member.guild.memberCount}** members.`)
-    .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
-    .setFooter({ text: `Goodbye from ${member.guild.name}` })
-    .setTimestamp();
-
-  channel.send({ embeds: [embed] }).catch(e => console.log(e));
+  try {
+    if (canvasLib) {
+      const buffer = await makeWelcomeCard(member, 'goodbye');
+      const file = new AttachmentBuilder(buffer, { name: 'goodbye.png' });
+      await channel.send({ content: `**${member.user.username}** left us 👋`, files: [file] });
+    } else throw new Error('no canvas');
+  } catch(e) {
+    const embed = new EmbedBuilder().setColor('#ec4899').setTitle('GOODBYE 👋').setDescription(`**${member.user.username}** left us. We will miss you!`);
+    await channel.send({ embeds: [embed] });
+  }
 });
 
 client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
   if (message.content === '!ping') message.reply('Pong!');
-  if (message.content === '!help') message.reply('Commands: !ping, !help, !server, !ticket, !apply');
-  if (message.content === '!server') message.reply(`Server: ${message.guild.name} | Members: ${message.guild.memberCount}`);
-  if (message.content === '!ticket') message.reply('Ticket system coming soon! Please DM a staff member.');
-  if (message.content === '!apply') message.reply('Apply here: DM a staff member for whitelist application!');
   if (message.content === '!testwelcome') {
-    // Test command to see if welcome works
-    const channel = getWelcomeChannel(message.guild);
-    message.reply(`Welcome channel is: ${channel ? channel.name : 'NOT FOUND - set System Channel in Settings'}`);
+    const fakeMember = message.member;
+    const channel = getChannel(message.guild);
+    message.reply(`Testing welcome card in ${channel}...`);
+    // Trigger card manually
+    try {
+      const buffer = await makeWelcomeCard(fakeMember, 'welcome');
+      const file = new AttachmentBuilder(buffer, { name: 'welcome.png' });
+      channel.send({ content: `Test Welcome ${message.author} 🎉`, files: [file] });
+    } catch(e) { message.reply('Card failed: ' + e.message); }
   }
 });
 
-client.once('ready', () => {
-  console.log(`Logged in as ${client.user.tag}`);
-});
-
+client.once('ready', () => console.log(`Logged in as ${client.user.tag}`));
 client.login(process.env.DISCORD_TOKEN);
