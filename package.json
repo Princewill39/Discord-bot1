@@ -2,6 +2,7 @@
   "name": "discord-bot1",
   "main": "Index.js",
   "dependencies": {
-    "discord.js": "^14.14.1"
+    "discord.js": "^14.14.1",
+    "@napi-rs/canvas": "^0.1.65"
   }
 }
