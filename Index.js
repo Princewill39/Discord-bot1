@@ -1,3 +1,7 @@
+// Fake web server so Render Web Service doesn't timeout
+const http = require('http');
+http.createServer((req, res) => { res.writeHead(200); res.end('Bot is online!'); }).listen(process.env.PORT || 3000);
+
 const { Client, GatewayIntentBits, EmbedBuilder } = require('discord.js');
 
 const client = new Client({
@@ -49,8 +53,13 @@ client.on('messageCreate', async (message) => {
   if (message.content === '!ping') message.reply('Pong! Bot is ON');
   if (message.content === '!testwelcome') {
     const channel = getChannel(message.guild);
-    message.reply(`Testing in: ${channel ? channel.name : 'NOT FOUND'}`);
-    const embed = new EmbedBuilder().setColor('#3b82f6').setTitle('🎉 WELCOME TEST').setDescription(`Welcome ${message.author}! Test works!`).setThumbnail(message.author.displayAvatarURL());
+    if (!channel) return message.reply('No channel found!');
+    message.reply(`Testing in: #${channel.name}`);
+    const embed = new EmbedBuilder()
+      .setColor('#3b82f6')
+      .setTitle('🎉 WELCOME TEST')
+      .setDescription(`Welcome ${message.author}! Test works!`)
+      .setThumbnail(message.author.displayAvatarURL());
     channel.send({ embeds: [embed] });
   }
 });
