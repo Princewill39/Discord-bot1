@@ -1,50 +1,78 @@
-const express = require('express');
-const { Client, GatewayIntentBits, PermissionsBitField } = require('discord.js');
-
-const app = express();
-app.get('/', (req, res) => res.send('Bot Online!'));
-app.listen(3000);
+const { Client, GatewayIntentBits, AttachmentBuilder } = require('discord.js');
+const { createCanvas, loadImage } = require('canvas');
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent]
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent
+  ]
 });
 
-client.once('ready', () => console.log(`Online as ${client.user.tag}`));
+async function makeCard(member, type) {
+  const canvas = createCanvas(800, 350);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#0b0e1a';
+  ctx.fillRect(0, 0, 800, 350);
+  ctx.strokeStyle = type === 'welcome' ? '#3b82f6' : '#ec4899';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(8, 8, 784, 334);
+  try {
+    const avatar = await loadImage(member.user.displayAvatarURL({ extension: 'png', size: 256 }));
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(400, 110, 70, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(avatar, 330, 40, 140, 140);
+    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(400, 110, 70, 0, Math.PI * 2);
+    ctx.strokeStyle = type === 'welcome' ? '#3b82f6' : '#ec4899';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+  } catch(e){}
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 38px Sans';
+  ctx.fillText(type === 'welcome' ? 'WELCOME' : 'GOODBYE', 400, 235);
+  ctx.fillStyle = type === 'welcome' ? '#3b82f6' : '#ec4899';
+  ctx.font = 'bold 26px Sans';
+  ctx.fillText(member.user.username, 400, 270);
+  ctx.fillStyle = '#9ca3af';
+  ctx.font = '18px Sans';
+  ctx.fillText(type === 'welcome' ? `Welcome to the family! You are member #${member.guild.memberCount}` : `We will miss you! ${member.guild.memberCount} members left`, 400, 300);
+  return canvas.toBuffer();
+}
 
-client.on('messageCreate', async (msg) => {
-  if (msg.author.bot) return;
-  if (!msg.content.startsWith('!')) return;
-  const args = msg.content.slice(1).trim().split(/ +/);
-  const cmd = args.shift().toLowerCase();
+client.on('guildMemberAdd', async (member) => {
+  const channel = member.guild.systemChannel;
+  if (!channel) return;
+  const buffer = await makeCard(member, 'welcome');
+  const file = new AttachmentBuilder(buffer, { name: 'welcome.png' });
+  channel.send({ content: `Welcome ${member} to **${member.guild.name}**! 🎉`, files: [file] });
+});
 
-  if (cmd === 'ping') return msg.reply('Pong! Bot is working!');
+client.on('guildMemberRemove', async (member) => {
+  const channel = member.guild.systemChannel;
+  if (!channel) return;
+  const buffer = await makeCard(member, 'goodbye');
+  const file = new AttachmentBuilder(buffer, { name: 'goodbye.png' });
+  channel.send({ content: `**${member.user.username}** just left us. We'll miss you! 👋`, files: [file] });
+});
 
-  if (cmd === 'kick') {
-    if (!msg.member.permissions.has(PermissionsBitField.Flags.KickMembers)) return msg.reply('No permission');
-    const m = msg.mentions.members.first();
-    if (!m) return msg.reply('Use: !kick @user reason');
-    await m.kick(args.slice(1).join(' ') || 'No reason');
-    return msg.reply(`Kicked ${m.user.tag}`);
-  }
+client.on('messageCreate', async (message) => {
+  if (message.author.bot) return;
+  if (message.content === '!ping') message.reply('Pong!');
+  if (message.content === '!help') message.reply('Commands: !ping, !help, !server, !ticket, !apply');
+  if (message.content === '!server') message.reply(`Server: ${message.guild.name} | Members: ${message.guild.memberCount}`);
+  if (message.content === '!ticket') message.reply('Ticket system coming soon! Please DM a staff member.');
+  if (message.content === '!apply') message.reply('Apply here: DM a staff member for whitelist application!');
+});
 
-  if (cmd === 'ban') {
-    if (!msg.member.permissions.has(PermissionsBitField.Flags.BanMembers)) return msg.reply('No permission');
-    const m = msg.mentions.members.first();
-    if (!m) return msg.reply('Use: !ban @user reason');
-    await m.ban({ reason: args.slice(1).join(' ') || 'No reason' });
-    return msg.reply(`Banned ${m.user.tag}`);
-  }
-
-  if (cmd === 'timeout') {
-    if (!msg.member.permissions.has(PermissionsBitField.Flags.ModerateMembers)) return msg.reply('No permission');
-    const m = msg.mentions.members.first();
-    if (!m) return msg.reply('Use: !timeout @user 10m reason');
-    const time = args[1];
-    const match = time.match(/^(\d+)([smhd])$/);
-    const mult = { s: 1000, m: 60000, h: 3600000, d: 86400000 };
-    await m.timeout(parseInt(match[1]) * mult[match[2]], args.slice(2).join(' ') || 'No reason');
-    return msg.reply(`Timed out ${m.user.tag} for ${time}`);
-  }
+client.once('ready', () => {
+  console.log(`Logged in as ${client.user.tag}`);
 });
 
 client.login(process.env.DISCORD_TOKEN);
