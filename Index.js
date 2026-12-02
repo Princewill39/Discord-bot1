@@ -1,8 +1,8 @@
-// Fake web server so Render Web Service doesn't timeout
 const http = require('http');
 http.createServer((req, res) => { res.writeHead(200); res.end('Bot is online!'); }).listen(process.env.PORT || 3000);
 
-const { Client, GatewayIntentBits, EmbedBuilder } = require('discord.js');
+const { Client, GatewayIntentBits, AttachmentBuilder } = require('discord.js');
+const { createCanvas, loadImage } = require('@napi-rs/canvas');
 
 const client = new Client({
   intents: [
@@ -20,47 +20,90 @@ function getChannel(guild) {
   return guild.channels.cache.find(c => c.name.toLowerCase().includes('general') && c.isTextBased());
 }
 
+async function makeWelcomeCard(member) {
+  const canvas = createCanvas(1000, 400);
+  const ctx = canvas.getContext('2d');
+
+  const grad = ctx.createLinearGradient(0, 0, 1000, 400);
+  grad.addColorStop(0, '#2b1055');
+  grad.addColorStop(0.5, '#7597de');
+  grad.addColorStop(1, '#e040fb');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1000, 400);
+
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.beginPath();
+  ctx.roundRect(20, 20, 960, 360, 30);
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.2)';
+  for (let i = 0; i < 40; i++) {
+    ctx.beginPath();
+    ctx.arc(Math.random() * 1000, Math.random() * 400, Math.random() * 3 + 1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  try {
+    const avatarURL = member.user.displayAvatarURL({ extension: 'png', size: 512 });
+    const avatar = await loadImage(avatarURL);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(200, 200, 120, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(avatar, 80, 80, 240, 240);
+    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(200, 200, 120, 0, Math.PI * 2);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+  } catch (e) { console.log('avatar fail', e); }
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'left';
+  ctx.font = '600 32px sans-serif';
+  ctx.fillText('WELCOME TO', 380, 130);
+
+  ctx.font = '900 52px sans-serif';
+  ctx.fillText('Grand Lagos RP', 380, 210);
+
+  ctx.font = '400 28px sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  ctx.fillText(`Member #${member.guild.memberCount}`, 380, 265);
+
+  ctx.font = '600 26px sans-serif';
+  ctx.fillStyle = '#ffd700';
+  ctx.fillText(`@${member.user.username}`, 380, 310);
+
+  return canvas.encode('png');
+}
+
 client.on('guildMemberAdd', async (member) => {
-  console.log(`JOIN: ${member.user.tag}`);
   const channel = getChannel(member.guild);
-  if (!channel) { console.log('No channel found'); return; }
-  const embed = new EmbedBuilder()
-    .setColor('#3b82f6')
-    .setTitle('🎉 WELCOME')
-    .setDescription(`Welcome ${member} to **${member.guild.name}**!\n\nYou are member **#${member.guild.memberCount}**`)
-    .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
-    .setImage('https://i.imgur.com/6QbX6yA.gif')
-    .setFooter({ text: `Welcome to ${member.guild.name}` })
-    .setTimestamp();
-  await channel.send({ content: `Welcome ${member}! 🎉`, embeds: [embed] });
+  if (!channel) return;
+  try {
+    const buffer = await makeWelcomeCard(member);
+    const attachment = new AttachmentBuilder(buffer, { name: 'welcome.png' });
+    await channel.send({ content: `Welcome ${member} to **Grand Lagos RP**! 🎉`, files: [attachment] });
+  } catch (e) { console.log(e); }
 });
 
 client.on('guildMemberRemove', async (member) => {
-  console.log(`LEAVE: ${member.user.tag}`);
   const channel = getChannel(member.guild);
   if (!channel) return;
-  const embed = new EmbedBuilder()
-    .setColor('#ec4899')
-    .setTitle('👋 GOODBYE')
-    .setDescription(`**${member.user.username}** left us. We will miss you!\n\nNow **${member.guild.memberCount}** members.`)
-    .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
-    .setTimestamp();
-  await channel.send({ embeds: [embed] });
+  await channel.send(`👋 **${member.user.username}** left us. We will miss you! Now **${member.guild.memberCount}** members.`);
 });
 
 client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
   if (message.content === '!ping') message.reply('Pong! Bot is ON');
   if (message.content === '!testwelcome') {
-    const channel = getChannel(message.guild);
-    if (!channel) return message.reply('No channel found!');
-    message.reply(`Testing in: #${channel.name}`);
-    const embed = new EmbedBuilder()
-      .setColor('#3b82f6')
-      .setTitle('🎉 WELCOME TEST')
-      .setDescription(`Welcome ${message.author}! Test works!`)
-      .setThumbnail(message.author.displayAvatarURL());
-    channel.send({ embeds: [embed] });
+    try {
+      const buffer = await makeWelcomeCard(message.member);
+      const attachment = new AttachmentBuilder(buffer, { name: 'welcome.png' });
+      await message.channel.send({ content: `Welcome ${message.author} to **Grand Lagos RP**! 🎉`, files: [attachment] });
+    } catch (e) { message.reply('Error: ' + e.message); }
   }
 });
 
